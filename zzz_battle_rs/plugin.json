@@ -1,0 +1,20 @@
+{
+  "id": "zzz_battle_rs",
+  "name": "Rust 战斗加速",
+  "summary": "用 Rust 原生内核加速一条龙自动战斗的模板涂黑固定落位匹配（战斗头像、快速支援、角色状态模板）与声音闪避互相关；原生库缺失或不适用时自动退回 Python/OpenCV/scipy 原实现。",
+  "version": "0.1.0",
+  "versionCode": 1,
+  "author": {
+    "name": "lingll1",
+    "url": "https://github.com/lingll1"
+  },
+  "homepage": "https://github.com/lingll1/zzz_battle_rs",
+  "risk": [
+    "filesystem"
+  ],
+  "compatibility": {
+    "minAppVersion": "2.0.0",
+    "minCoreApiVersion": 1,
+    "python": ">=3.11"
+  }
+}

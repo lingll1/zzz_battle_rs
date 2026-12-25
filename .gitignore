@@ -1,0 +1,19 @@
+# Rust build output
+/target/
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Editors / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# 官方校验工具本地副本
+.plugin-tools/

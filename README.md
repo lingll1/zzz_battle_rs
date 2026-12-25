@@ -1,0 +1,106 @@
+# Rust 战斗加速（zzz_battle_rs）
+
+[![License: MITNC-1.1](https://img.shields.io/badge/License-MITNC--1.1-red.svg)](./LICENSE)
+
+[绝区零一条龙 / ZenlessZoneZero-OneDragon](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon) 的第三方插件：把自动战斗里两处最耗 CPU 的识别内核换成 Rust 原生实现，降低低配机器的负担；任何异常自动退回原实现，不影响脚本继续运行。
+
+- 一条龙主仓库：<https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon>
+- 插件开发规范：[`docs/develop/guides/application_plugin_guide.md`](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/main/docs/develop/guides/application_plugin_guide.md)
+- 插件模板仓：<https://github.com/OneDragon-Anything/plugin-template>
+
+## 它加速了什么
+
+| 热路径 | 说明 | 原实现（单次中位） | 本插件（单次中位，同机对照） |
+|---|---|---:|---:|
+| 战斗头像涂黑固定落位匹配 | 前台头像 98 个候选模板全量枚举 | 80.3 ms | 4.2 ms（约 19×） |
+| 战斗头像涂黑固定落位匹配 | 后台槽位 96 个候选模板全量枚举 | 46.4 ms | 6.4 ms（约 7×） |
+| 声音闪避三模板互相关 | 0.5 s 录音窗的 `filtfilt` + FFT 互相关（每 20 ms 一次） | 3.08 ms | 1.34 ms（约 2.3×） |
+
+同一套 Rust 内核也加速「快速支援」头像与角色状态模板用到的涂黑固定落位匹配。
+
+**没有加速的部分**（仍走原实现）：普攻按钮匹配、连携头像滑窗、闪光 YOLO 推理、OCR、截屏、按键输入。
+
+> 数据来自开发机对真实 1080p 战斗截图与真实音频模板的微基准，未覆盖所有角色/皮肤与实机全部场景；数值仅供参考，以实机表现为准。
+
+## 工作原理
+
+插件导入时把两个方法替换为 Rust 内核（`accel.py`）：
+
+1. `TemplateMatcher.match_template_blackout`：用 Rust 侧预编译的「涂黑核心块」做单通道池化相关，坐标、阈值、`only_best` 语义与原方法一致；模板不满足涂黑门槛或不是 `raw` 模板时直接调用原方法。
+2. `AutoBattleDodgeContext.get_max_corr`：Rust 实现 `filtfilt` + `realfit` FFT 互相关，返回三个模板各自的最大相关系数。
+
+原生库 `zzz_battle_rs.dll` 由本仓库 `src/` 下的 Rust 源码编译，Python 侧经 `ctypes` 调用；只依赖 Rust 标准库与 `png`、`rustfft`、`realfft`、`serde_json` 四个 crate，不引入 OpenCV/Python 运行时。
+
+### 自动回退
+
+以下任一情况发生时会退回一条龙原实现，不弹出错误、不中断自动战斗：
+
+- 原生库缺失、加载失败或协议版本不一致；
+- 模板不满足涂黑门槛（原方法本身也会退回带掩码滑窗）；
+- 模板类型不是 `raw`、输入不是 8 位 RGB 图像、或任何运行时异常（每个调用点单独回退）。
+
+## 安装
+
+要求：Windows x64 的一条龙（核心 API ≥ 1，Python ≥ 3.11）。
+
+### 方式一：插件商店（上架后）
+
+在一条龙「插件管理」中搜索 **Rust 战斗加速** 订阅即可。
+
+### 方式二：手动安装 Release 包
+
+1. 到 [Releases](https://github.com/lingll1/zzz_battle_rs/releases) 下载最新的 `zzz_battle_rs.zip`。
+2. 在一条龙「插件管理」里导入该 zip；或解压后把整个 `zzz_battle_rs` 文件夹放到一条龙的 `plugins/zzz_battle_rs/`。
+3. 完全关闭并重启一条龙，补丁在进程启动时自动挂上，不需要在界面里再点开关。
+
+### 方式三：本仓库直接参与开发
+
+把仓库克隆到 `plugins/.dev/` 下的仓库布局（`plugins/.dev/<仓库>/<插件ID>/`），一条龙会自动识别 `zzz_battle_rs/` 子目录为开发版插件。
+
+## 使用与确认
+
+- 启动后正常使用「自动战斗」「战斗助手」或一条龙日常即可。
+- 日志（一条龙目录 `.log/log.txt`）出现 `Rust 战斗加速已启用（内核 v1）: 头像涂黑固定落位 + 声音闪避互相关` 表示启用成功。
+- 应用列表中的独立工具 **Rust 战斗加速** 可运行一次自检，日志会打印内核版本、补丁状态与调用计数。
+- 临时关闭：启动一条龙前设置环境变量 `ZZZ_BATTLE_RS_DISABLE=1`。
+- 卸载：在插件管理里移除插件，或删除 `plugins/zzz_battle_rs/` 目录。
+
+## 仓库结构
+
+```text
+zzz_battle_rs/
+├── README.md                    # 本文件，插件市场详情页展示
+├── LICENSE                      # MITNC-1.1 许可证正文
+├── Cargo.toml / Cargo.lock      # Rust 内核工程
+├── src/                         # Rust 源码（img / tm / color / audio / ffi / bin/bench）
+├── .github/workflows/           # 官方可复用校验与发版工作流
+└── zzz_battle_rs/               # 插件包（整体打进 Release zip）
+    ├── plugin.json              # 插件元数据
+    ├── const.py / factory.py / app.py
+    ├── __init__.py / accel.py / native.py
+    ├── zzz_battle_rs.dll        # 预编译的 Windows x64 原生库
+    └── LICENSE
+```
+
+## 从源码构建
+
+需要 Rust 稳定版工具链（Windows GNU 或 MSVC 均可）。
+
+```bash
+cargo build --release
+# 把 target/release/zzz_battle_rs.dll 复制到插件包目录 zzz_battle_rs/ 覆盖预编译版本
+```
+
+默认使用 `opt-level = 3`、`lto = true`、`codegen-units = 1`、`panic = "abort"`。仓库内发布用 DLL 采用通用 x86-64 目标编译，不依赖 AVX 等新指令集；本机自用可加 `RUSTFLAGS="-C target-cpu=native"` 自行编译。
+
+导出接口（`src/ffi.rs`）：`zrs_version`、`zrs_blackout_create`、`zrs_blackout_rect`、`zrs_blackout_match`、`zrs_blackout_destroy`、`zrs_audio_create`、`zrs_audio_max_corr`、`zrs_audio_destroy`。`bench` 二进制与 Python/OpenCV/scipy 基线属于开发期基准，不在插件包内。
+
+## 版本记录
+
+- **v0.1.0**（versionCode 1）：首个版本。头像涂黑固定落位匹配 + 声音闪避互相关 Rust 化；独立自检应用；原生库缺失/异常自动回退；模块重载时保持单层补丁。
+
+## 许可
+
+本仓库（含 Rust 源码、Python 插件与文档）采用 **MITNC-1.1（MIT + No Capture License，SPDX：`LicenseRef-MITNC-1.1`）**，正文见 [LICENSE](./LICENSE)。该许可对所有非排除方授予宽松的复制、修改、分发与商用权利，同时排除实施不对称研究限制的通用 AI 模型提供方及其关联方；它是源码可用许可，不属于 OSI 认证的开源许可。
+
+`zzz_battle_rs.dll` 使用到的第三方 Rust crate（`png`、`rustfft`、`realfft`、`serde_json` 等）保留其各自原有许可；插件运行时依赖的「绝区零一条龙」项目及其模板、模型、音频素材仍归原项目与原作者所有，本仓库不包含这些素材。
