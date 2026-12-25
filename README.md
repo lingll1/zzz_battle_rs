@@ -112,6 +112,7 @@ cargo build --release
 
 ## 版本记录
 
+- **v0.1.2**（versionCode 3）：接入官方校验/发版工作流后的首个自动发布版本，功能与内核同 v0.1.1（插件包仍为纯 Python，首次运行按需下载原生内核并校验 sha256）。
 - **v0.1.1**（versionCode 2）：按一条龙插件市场审核要求改为纯 Python 插件包（移除包内 DLL）；原生内核改由独立工具按需从 GitHub Release 下载并做 sha256 校验，放到数据目录 `plugin_data/zzz_battle_rs/`。新增 `network` 风险声明。
 - **v0.1.0**（versionCode 1）：首个版本（已因包内携带 DLL 未通过市场扫描）。头像涂黑固定落位匹配 + 声音闪避互相关 Rust 化；独立自检应用；原生库缺失/异常自动回退；模块重载时保持单层补丁。
 
