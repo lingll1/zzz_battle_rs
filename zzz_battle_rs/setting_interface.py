@@ -44,8 +44,8 @@ class ZzzBattleRsSettingInterface(VerticalScrollInterface):
             icon=_icon('SPEED_HIGH'),
             title=gt('启用自动战斗加速'),
             content=gt(
-                '总开关，默认开启。关闭后停用 Rust 原生加速并退回原版闪避、连携识别逻辑；'
-                '开关改动即时生效，模型线程数需重启一条龙后完全恢复'
+                '总开关，默认开启。只控制 Rust 原生加速：关闭后卸下模板匹配与声音互相关补丁，'
+                '恢复原版实现；改动即时生效，不改变主程序的识别逻辑与线程设置'
             ),
         )
         self.enable_card.value_changed.connect(self._on_enabled_changed)
@@ -68,7 +68,7 @@ class ZzzBattleRsSettingInterface(VerticalScrollInterface):
             active = False
             InfoBar.warning(
                 title=gt('已保存开关，但同步补丁时出错'),
-                content=gt('请重启一条龙后再试；Rust 补丁与连携识别会随开关即时切换'),
+                content=gt('请重启一条龙后再试；Rust 补丁会随开关即时切换'),
                 orient=Qt.Orientation.Horizontal,
                 position=InfoBarPosition.TOP,
                 duration=5000,
@@ -90,9 +90,9 @@ class ZzzBattleRsSettingInterface(VerticalScrollInterface):
 
         title = '自动战斗加速已启用' if value else '自动战斗加速已停用'
         content = (
-            'Rust 原生补丁已生效，降硬件改动已开启；重启一条龙后模型线程数也会更新'
+            'Rust 原生补丁已生效：模板涂黑匹配与声音互相关改走原生内核'
             if value
-            else 'Rust 原生补丁已卸下，降硬件改动已退回原版逻辑；重启一条龙后恢复原版模型线程数'
+            else 'Rust 原生补丁已卸下：模板匹配与声音互相关恢复 Python 原实现'
         )
         InfoBar.success(
             title=gt(title),
