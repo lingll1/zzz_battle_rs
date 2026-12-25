@@ -24,12 +24,14 @@
 
 ## 工作原理
 
-插件导入时把两个方法替换为 Rust 内核（`accel.py`）：
+插件包按一条龙插件市场规定只含 Python 源码与资源，不携带可执行文件。Rust 内核 `zzz_battle_rs.dll` 由本仓库 GitHub Release 单独提供，插件首次运行自检时下载并校验 sha256（详见下文「获取原生内核」）。
+
+内核就位后，插件把两个方法替换为 Rust 实现（`accel.py`）：
 
 1. `TemplateMatcher.match_template_blackout`：用 Rust 侧预编译的「涂黑核心块」做单通道池化相关，坐标、阈值、`only_best` 语义与原方法一致；模板不满足涂黑门槛或不是 `raw` 模板时直接调用原方法。
 2. `AutoBattleDodgeContext.get_max_corr`：Rust 实现 `filtfilt` + `realfit` FFT 互相关，返回三个模板各自的最大相关系数。
 
-原生库 `zzz_battle_rs.dll` 由本仓库 `src/` 下的 Rust 源码编译，Python 侧经 `ctypes` 调用；只依赖 Rust 标准库与 `png`、`rustfft`、`realfft`、`serde_json` 四个 crate，不引入 OpenCV/Python 运行时。
+原生库由本仓库 `src/` 下的 Rust 源码编译，Python 侧经 `ctypes` 调用；只依赖 Rust 标准库与 `png`、`rustfft`、`realfft`、`serde_json` 四个 crate，不引入 OpenCV/Python 运行时。
 
 ### 自动回退
 
@@ -45,25 +47,37 @@
 
 ### 方式一：插件商店（上架后）
 
-在一条龙「插件管理」中搜索 **Rust 战斗加速** 订阅即可。
+在一条龙「插件管理」中搜索 **Rust 战斗加速** 订阅即可。安装后先做一次「获取原生内核」（见下）。
 
 ### 方式二：手动安装 Release 包
 
 1. 到 [Releases](https://github.com/lingll1/zzz_battle_rs/releases) 下载最新的 `zzz_battle_rs.zip`。
 2. 在一条龙「插件管理」里导入该 zip；或解压后把整个 `zzz_battle_rs` 文件夹放到一条龙的 `plugins/zzz_battle_rs/`。
-3. 完全关闭并重启一条龙，补丁在进程启动时自动挂上，不需要在界面里再点开关。
+3. 完全关闭并重启一条龙。
 
 ### 方式三：本仓库直接参与开发
 
-把仓库克隆到 `plugins/.dev/` 下的仓库布局（`plugins/.dev/<仓库>/<插件ID>/`），一条龙会自动识别 `zzz_battle_rs/` 子目录为开发版插件。
+把仓库克隆到 `plugins/.dev/` 下的仓库布局（`plugins/.dev/<仓库>/<插件ID>/`），一条龙会自动识别 `zzz_battle_rs/` 子目录为开发版插件。本地开发可把自行编译的 `zzz_battle_rs.dll` 放到插件目录旁，启动时直接加载。
+
+## 获取原生内核（首次必做一次）
+
+插件包本身不含 `.dll`。安装并重启一条龙后：
+
+1. 在应用列表里运行独立工具 **Rust 战斗加速**。
+2. 它会把 `zzz_battle_rs.dll`（约 2.3 MB）从本仓库 Release `v0.1.1` 下载到一条龙数据目录 `plugin_data/zzz_battle_rs/`，然后做 sha256 校验并立即启用补丁；日志会打印 `原生库已下载并通过 sha256 校验` 与 `Rust 战斗加速已启用（内核 v1）`。
+3. 下载失败（离线或网络受限）时，可手动从同一 Release 页面下载 `zzz_battle_rs.dll`，放到 `plugin_data/zzz_battle_rs/` 后再运行一次该工具。
+
+之后每次启动一条龙都会自动检测到数据目录里的内核并启用加速，无需重复操作。内核位置优先级：环境变量 `ZZZ_BATTLE_RS_DLL` → `plugin_data/zzz_battle_rs/zzz_battle_rs.dll` → 插件目录旁的 `zzz_battle_rs.dll`。
+
+风险声明：本插件声明 `filesystem`（写入一条龙数据目录保存内核）与 `network`（仅访问本仓库 GitHub Release 下载内核与更新时检查）。
 
 ## 使用与确认
 
-- 启动后正常使用「自动战斗」「战斗助手」或一条龙日常即可。
+- 内核就位后正常使用「自动战斗」「战斗助手」或一条龙日常即可。
 - 日志（一条龙目录 `.log/log.txt`）出现 `Rust 战斗加速已启用（内核 v1）: 头像涂黑固定落位 + 声音闪避互相关` 表示启用成功。
-- 应用列表中的独立工具 **Rust 战斗加速** 可运行一次自检，日志会打印内核版本、补丁状态与调用计数。
+- 应用列表中的独立工具 **Rust 战斗加速** 同时承担下载内核与自检，日志会打印内核版本、补丁状态与调用计数。
 - 临时关闭：启动一条龙前设置环境变量 `ZZZ_BATTLE_RS_DISABLE=1`。
-- 卸载：在插件管理里移除插件，或删除 `plugins/zzz_battle_rs/` 目录。
+- 卸载：在插件管理里移除插件即可；数据目录 `plugin_data/zzz_battle_rs/` 可手动删除。
 
 ## 仓库结构
 
@@ -77,10 +91,11 @@ zzz_battle_rs/
 └── zzz_battle_rs/               # 插件包（整体打进 Release zip）
     ├── plugin.json              # 插件元数据
     ├── const.py / factory.py / app.py
-    ├── __init__.py / accel.py / native.py
-    ├── zzz_battle_rs.dll        # 预编译的 Windows x64 原生库
+    ├── __init__.py / accel.py / native.py   # 补丁安装、ctypes 绑定、内核下载与校验
     └── LICENSE
 ```
+
+仓库根目录的 `src/` 编译产物不进入插件包：Release 里除 `zzz_battle_rs.zip` 外另附 `zzz_battle_rs.dll` 供插件按需下载。
 
 ## 从源码构建
 
@@ -97,7 +112,8 @@ cargo build --release
 
 ## 版本记录
 
-- **v0.1.0**（versionCode 1）：首个版本。头像涂黑固定落位匹配 + 声音闪避互相关 Rust 化；独立自检应用；原生库缺失/异常自动回退；模块重载时保持单层补丁。
+- **v0.1.1**（versionCode 2）：按一条龙插件市场审核要求改为纯 Python 插件包（移除包内 DLL）；原生内核改由独立工具按需从 GitHub Release 下载并做 sha256 校验，放到数据目录 `plugin_data/zzz_battle_rs/`。新增 `network` 风险声明。
+- **v0.1.0**（versionCode 1）：首个版本（已因包内携带 DLL 未通过市场扫描）。头像涂黑固定落位匹配 + 声音闪避互相关 Rust 化；独立自检应用；原生库缺失/异常自动回退；模块重载时保持单层补丁。
 
 ## 许可
 

@@ -32,14 +32,17 @@ class ZzzBattleRsApp(ZApplication):
     def check_kernel(self) -> OperationRoundResult:
         from . import accel
 
+        # 纯 Python 插件包不含可执行文件：首次运行时从 GitHub Release 下载原生内核并校验 sha256
+        ok_download, detail = native.ensure_native_download()
+        log.info(f"Rust 战斗加速: {detail}")
         lib = native.get_library()
         if lib is None:
-            msg = f"原生库未加载，已使用原实现: {native.load_error()}"
+            msg = f"原生库不可用，继续使用原实现：{native.load_error()}"
             log.warning(f"Rust 战斗加速: {msg}")
             return self.round_success(status=msg)
         ok = accel.install()
         msg = (
-            f"内核 v{native.version()}，加速补丁{'已启用' if ok else '未启用'}：{accel.summary()}"
+            f"内核 v{native.version()}，加速补丁{'已启用' if ok else '未启用'}：{accel.summary()}；{detail}"
         )
         log.info(f"Rust 战斗加速自检: {msg}")
         return self.round_success(status=msg)

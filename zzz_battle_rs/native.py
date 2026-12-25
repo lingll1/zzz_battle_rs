@@ -1,20 +1,102 @@
-"""ctypes 绑定：加载同目录 zzz_battle_rs.dll（Rust cdylib），暴露最小内核接口。"""
+"""ctypes 绑定与原生内核获取。
+
+插件包按一条龙插件市场规定只含 Python 源码，不携带可执行文件。Rust 内核（zzz_battle_rs.dll）
+的获取顺序：
+1. 环境变量 ZZZ_BATTLE_RS_DLL 指定的路径；
+2. 一条龙数据目录 plugin_data/zzz_battle_rs/zzz_battle_rs.dll（推荐，插件更新不会覆盖）；
+3. 插件目录旁的 zzz_battle_rs.dll（本地开发时可直接放这里）。
+
+运行应用列表里的「Rust 战斗加速」会从本仓库 GitHub Release（v0.1.1 附件）按需下载到第 2 个位置，
+并用固定 sha256 校验；校验不通过不会启用。网络不可用时可手动从 Release 下载同名文件放到数据目录。
+"""
 
 from __future__ import annotations
 
 import ctypes
+import hashlib
+import os
+import tempfile
 import threading
+import urllib.request
 from pathlib import Path
 
 import numpy as np
 
-DLL_PATH = Path(__file__).with_name("zzz_battle_rs.dll")
+from one_dragon.utils import os_utils
+
+DLL_NAME = "zzz_battle_rs.dll"
+PLUGIN_DIR = Path(__file__).with_name(DLL_NAME)
+DLL_URL = "https://github.com/lingll1/zzz_battle_rs/releases/download/v0.1.1/zzz_battle_rs.dll"
+DLL_SHA256 = "3f4f649dd0f0bca81313774894c7453d6b94b5fd492844b4566ef107d6121a20"
 PROTOCOL_VERSION = 1
 
 _lock = threading.Lock()
 _lib: ctypes.CDLL | None = None
 _load_error: str | None = None
 _tried = False
+
+
+def data_dir() -> Path:
+    """一条龙的数据目录，插件更新时不会被覆盖。"""
+    return Path(os_utils.get_path_under_work_dir("plugin_data", "zzz_battle_rs"))
+
+
+def find_dll() -> Path | None:
+    """按优先级查找可用的原生库文件。"""
+    env_path = os.environ.get("ZZZ_BATTLE_RS_DLL", "").strip()
+    candidates = []
+    if env_path:
+        candidates.append(Path(env_path))
+    candidates.append(data_dir() / DLL_NAME)
+    candidates.append(PLUGIN_DIR)
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def _reset_library() -> None:
+    global _lib, _load_error, _tried
+    with _lock:
+        _lib = None
+        _load_error = None
+        _tried = False
+
+
+def ensure_native_download(timeout: float = 60.0) -> tuple[bool, str]:
+    """确保原生库就位：已存在直接返回；否则从 GitHub Release 下载并校验 sha256。"""
+    existing = find_dll()
+    if existing is not None:
+        return True, f"已找到原生库：{existing}"
+    target = data_dir() / DLL_NAME
+    tmp_path: Path | None = None
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        request = urllib.request.Request(DLL_URL, headers={"User-Agent": "zzz_battle_rs-plugin"})
+        digest = hashlib.sha256()
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            with tempfile.NamedTemporaryFile(dir=str(target.parent), prefix="dl_", suffix=".tmp", delete=False) as tmp:
+                tmp_path = Path(tmp.name)
+                while True:
+                    chunk = response.read(65536)
+                    if not chunk:
+                        break
+                    digest.update(chunk)
+                    tmp.write(chunk)
+        if digest.hexdigest() != DLL_SHA256:
+            tmp_path.unlink(missing_ok=True)
+            return False, f"原生库 sha256 校验失败：{digest.hexdigest()[:16]}…，已丢弃"
+        os.replace(tmp_path, target)
+        tmp_path = None
+    except Exception as exc:  # noqa: BLE001 - 网络/磁盘异常只报告，不向上抛
+        if tmp_path is not None:
+            try:
+                tmp_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+        return False, f"下载原生库失败：{type(exc).__name__}: {exc}"
+    _reset_library()
+    return True, f"原生库已下载并通过 sha256 校验：{target}"
 
 
 def get_library() -> ctypes.CDLL | None:
@@ -27,7 +109,12 @@ def get_library() -> ctypes.CDLL | None:
             return _lib
         _tried = True
         try:
-            lib = ctypes.CDLL(str(DLL_PATH))
+            path = find_dll()
+            if path is None:
+                raise FileNotFoundError(
+                    f"未找到 {DLL_NAME}；请在应用列表运行一次「Rust 战斗加速」以下载内核，或手动放到 {data_dir()}"
+                )
+            lib = ctypes.CDLL(str(path))
             lib.zrs_version.argtypes = []
             lib.zrs_version.restype = ctypes.c_uint32
             lib.zrs_audio_create.argtypes = [
