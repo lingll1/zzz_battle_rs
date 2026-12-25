@@ -15,6 +15,7 @@ from typing import Any
 
 import numpy as np
 
+from one_dragon.base.config.auto_battle_accel_config import is_auto_battle_accel_enabled
 from one_dragon.base.matcher.match_result import MatchResult, MatchResultList
 from one_dragon.base.matcher.template_matcher import TemplateMatcher
 from one_dragon.utils import os_utils
@@ -109,6 +110,9 @@ def _patched_match_template_blackout(
     ignore_inf: bool = True,
 ) -> MatchResultList:
     """与 ``TemplateMatcher.match_template_blackout`` 同签名同返回；命中判定交给 Rust。"""
+    if not is_auto_battle_accel_enabled():
+        return _orig_blackout(self, source, template_sub_dir, template_id, position,
+                              threshold, template_type, only_best, ignore_inf)
     try:
         entry = _get_rust_blackout(self, template_sub_dir, template_id, template_type)
         if entry is None:
@@ -193,6 +197,8 @@ def _build_audio_handle(dodge: AutoBattleDodgeContext) -> int:
 
 def _patched_get_max_corr(self: AutoBattleDodgeContext, y: np.ndarray) -> np.ndarray:
     """与 ``AutoBattleDodgeContext.get_max_corr`` 同签名同返回。"""
+    if not is_auto_battle_accel_enabled():
+        return _ORIG_GET_MAX_CORR(self, y)
     try:
         handle = self.__dict__.get("_zrs_audio_handle")
         if handle is None:
@@ -239,13 +245,37 @@ def install() -> bool:
 
 
 def uninstall() -> None:
-    """恢复原方法（自检/回滚用）。"""
-    global _INSTALLED
-    if not _INSTALLED:
-        return
-    TemplateMatcher.match_template_blackout = _ORIG_MATCH_BLACKOUT  # type: ignore[method-assign]
-    AutoBattleDodgeContext.get_max_corr = _ORIG_GET_MAX_CORR  # type: ignore[method-assign]
+    """恢复原方法。按类上的 _zrs_original 标记还原，因此插件模块重载后也能卸掉上一轮的补丁。"""
+    global _INSTALLED, _ORIG_MATCH_BLACKOUT, _ORIG_GET_MAX_CORR
+    orig_m = getattr(TemplateMatcher.match_template_blackout, "_zrs_original", None)
+    orig_a = getattr(AutoBattleDodgeContext.get_max_corr, "_zrs_original", None)
+    if orig_m is not None:
+        TemplateMatcher.match_template_blackout = orig_m  # type: ignore[method-assign]
+    if orig_a is not None:
+        AutoBattleDodgeContext.get_max_corr = orig_a  # type: ignore[method-assign]
     _INSTALLED = False
+    _ORIG_MATCH_BLACKOUT = None
+    _ORIG_GET_MAX_CORR = None
+    if orig_m is not None or orig_a is not None:
+        log.info("Rust 战斗加速已停用，已恢复原方法")
+
+
+def _env_disabled() -> bool:
+    """保留旧版环境变量作为只停用原生补丁的强制覆盖。"""
+    return os.environ.get("ZZZ_BATTLE_RS_DISABLE", "0").strip().lower() in ("1", "true", "yes", "on")
+
+
+def switch_enabled() -> bool:
+    """总开关与环境变量都允许时才算启用。"""
+    return (not _env_disabled()) and is_auto_battle_accel_enabled()
+
+
+def sync_with_switch() -> bool:
+    """按总开关同步补丁状态：开启则安装，关闭则恢复原方法。返回补丁当前是否生效。"""
+    if not switch_enabled():
+        uninstall()
+        return False
+    return install()
 
 
 def is_installed() -> bool:

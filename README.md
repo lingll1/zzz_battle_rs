@@ -8,6 +8,17 @@
 - 插件开发规范：[`docs/develop/guides/application_plugin_guide.md`](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/blob/main/docs/develop/guides/application_plugin_guide.md)
 - 插件模板仓：<https://github.com/OneDragon-Anything/plugin-template>
 
+## v0.1.3 配套主程序改动与启用开关
+
+v0.1.3 起，插件在应用设置里提供**总开关**，并配套一组主程序降占用优化。总开关读取 `one_dragon.base.config.auto_battle_accel_config`，配置文件是数据目录下的 `config/auto_battle_accel.yml`（`enabled: true` 或 `false`，默认开启）。
+
+- 主程序改动已提交到个人分叉分支 [`lingll1:accel-auto-battle`](https://github.com/lingll1/ZenlessZoneZero-OneDragon/commits/accel-auto-battle)，并向上游主仓库提交了 [PR #3237](https://github.com/OneDragon-Anything/ZenlessZoneZero-OneDragon/pull/3237)。**在上游合并之前，v0.1.3 只适用于包含该 PR 或对应提交的一条龙版本**；上游原版用户请继续用 v0.1.2。
+- 主程序新增的降占用项：
+  - OCR 默认 ONNX Runtime 会话在开关开启时把 `intra_op_num_threads` 限为 2；关闭时用运行时默认线程数。
+  - 连携识别只在检测到红条后的 3 秒窗口内做 98 模板头像滑窗，窗口内识别到头像会续期；候选角色优先尝试最近识别到的队伍成员及其皮肤，再回退完整列表。
+- **已撤回、不再包含的两项**：曾尝试让声音闪避优先并跳过画面识别、把闪光 YOLO 的 ONNX Runtime 线程限为 2。实机出现声音误命中后视觉没有补做、闪光变慢错过闪避窗口的回归，两项均已撤回。现在闪光 YOLO 仍用默认线程，画面与声音仍并行，红黄光优先。
+- 开关语义：开启时启用 Rust 补丁与上述主程序优化；关闭时即时卸载 Rust 补丁，OCR 线程上限与连携识别也即时回退原版逻辑（已创建的 OCR 会话要下次创建时才换回默认线程数）。
+
 ## 它加速了什么
 
 | 热路径 | 说明 | 原实现（单次中位） | 本插件（单次中位，同机对照） |
@@ -18,7 +29,7 @@
 
 同一套 Rust 内核也加速「快速支援」头像与角色状态模板用到的涂黑固定落位匹配。
 
-**没有加速的部分**（仍走原实现）：普攻按钮匹配、连携头像滑窗、闪光 YOLO 推理、OCR、截屏、按键输入。
+**没有加速的部分**（仍走原实现）：普攻按钮匹配、连携头像滑窗、闪光 YOLO 推理、截屏、按键输入。连携的红条触发窗与候选裁剪、OCR 的线程上限属于主程序优化，不是 Rust 内核的一部分。
 
 > 数据来自开发机对真实 1080p 战斗截图与真实音频模板的微基准，未覆盖所有角色/皮肤与实机全部场景；数值仅供参考，以实机表现为准。
 
@@ -41,9 +52,17 @@
 - 模板不满足涂黑门槛（原方法本身也会退回带掩码滑窗）；
 - 模板类型不是 `raw`、输入不是 8 位 RGB 图像、或任何运行时异常（每个调用点单独回退）。
 
+### 已知限制与缺陷
+
+- Rust 内核只替换头像涂黑固定落位与声音互相关两处，不改变识别模型、阈值或闪避决策顺序；音频模型本身在噪声下误触发、红光/黄光窗口太短等原版问题仍然存在。
+- 连携优化只是降低滑窗提交频率并缩小候选范围，不能保证每一个连携头像都在窗口内被及时识别；超出窗口时会回到原版策略并可能在下次红条出现时再检测。
+- 启动时自动加载的开关初始读取失败时会按默认开启处理；用户关闭后的状态保存在 `config/auto_battle_accel.yml`，不要同时依赖旧的环境变量来关闭主程序优化（`ZZZ_BATTLE_RS_DISABLE=1` 只禁用 Rust 补丁本身）。
+- 在未合并主程序 PR 的版本上，v0.1.3 的工厂与设置页会因找不到配置接口而加载失败；这是硬依赖，不是可选增强。
+- 最新可靠性验证以离线回归为主：撤回两项闪避改动后的版本已重启加载，但仍需实机对局确认音频误判与闪避覆盖率。
+
 ## 安装
 
-要求：Windows x64 的一条龙（核心 API ≥ 1，Python ≥ 3.11）。
+要求：Windows x64 的一条龙（核心 API ≥ 1，Python ≥ 3.11）。**v0.1.3 要求主程序已包含 PR #3237（或分叉 `accel-auto-battle` 分支）；上游未合并时请用 v0.1.2。**
 
 ### 方式一：插件商店（上架后）
 
@@ -76,7 +95,8 @@
 - 内核就位后正常使用「自动战斗」「战斗助手」或一条龙日常即可。
 - 日志（一条龙目录 `.log/log.txt`）出现 `Rust 战斗加速已启用（内核 v1）: 头像涂黑固定落位 + 声音闪避互相关` 表示启用成功。
 - 应用列表中的独立工具 **Rust 战斗加速** 同时承担下载内核与自检，日志会打印内核版本、补丁状态与调用计数。
-- 临时关闭：启动一条龙前设置环境变量 `ZZZ_BATTLE_RS_DISABLE=1`。
+- 图形界面开关（v0.1.3）：打开「应用 → Rust 战斗加速 → 设置」，切换「启用自动战斗加速版」；也可直接编辑数据目录 `config/auto_battle_accel.yml` 的 `enabled`，关闭后即时恢复原版战斗与闪避路径。
+- 无界面时的临时关闭：启动一条龙前设置环境变量 `ZZZ_BATTLE_RS_DISABLE=1`，它只让插件不加载 Rust 补丁；要连同主程序的 OCR 线程上限与连携优化一起关闭，请用上面的配置文件开关。
 - 卸载：在插件管理里移除插件即可；数据目录 `plugin_data/zzz_battle_rs/` 可手动删除。
 
 ## 仓库结构
@@ -91,11 +111,12 @@ zzz_battle_rs/
 └── zzz_battle_rs/               # 插件包（整体打进 Release zip）
     ├── plugin.json              # 插件元数据
     ├── const.py / factory.py / app.py
+    ├── setting_interface.py / zzz_battle_rs_app_setting.py  # v0.1.3 总开关设置页
     ├── __init__.py / accel.py / native.py   # 补丁安装、ctypes 绑定、内核下载与校验
     └── LICENSE
 ```
 
-仓库根目录的 `src/` 编译产物不进入插件包：Release 里除 `zzz_battle_rs.zip` 外另附 `zzz_battle_rs.dll` 供插件按需下载。
+仓库根目录的 `src/` 编译产物不进入插件包：官方发布工作流只生成 `zzz_battle_rs.zip`；原生内核 `zzz_battle_rs.dll` 由 **v0.1.1 Release** 附件提供，`native.py` 固定该地址与 sha256，首次使用时下载到数据目录。后续发布不重复附带内核。
 
 ## 从源码构建
 
@@ -112,6 +133,7 @@ cargo build --release
 
 ## 版本记录
 
+- **v0.1.3**（versionCode 4）：新增应用设置总开关，由主程序 `config/auto_battle_accel.yml` 控制 Rust 补丁、OCR 默认会话 2 线程上限、连携红条 3 秒检测窗与候选角色优先匹配；需配套主程序 PR #3237。撤回曾进入开发验证的声音优先跳过视觉与 YOLO 线程限制两项闪避回归改动，闪避保持原版顺序与默认线程。
 - **v0.1.2**（versionCode 3）：接入官方校验/发版工作流后的首个自动发布版本，功能与内核同 v0.1.1（插件包仍为纯 Python，首次运行按需下载原生内核并校验 sha256）。
 - **v0.1.1**（versionCode 2）：按一条龙插件市场审核要求改为纯 Python 插件包（移除包内 DLL）；原生内核改由独立工具按需从 GitHub Release 下载并做 sha256 校验，放到数据目录 `plugin_data/zzz_battle_rs/`。新增 `network` 风险声明。
 - **v0.1.0**（versionCode 1）：首个版本（已因包内携带 DLL 未通过市场扫描）。头像涂黑固定落位匹配 + 声音闪避互相关 Rust 化；独立自检应用；原生库缺失/异常自动回退；模块重载时保持单层补丁。

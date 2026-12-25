@@ -9,8 +9,7 @@ from one_dragon.base.operation.operation_round_result import OperationRoundResul
 from one_dragon.utils.log_utils import log
 from zzz_od.application.zzz_application import ZApplication
 
-from . import const
-from . import native
+from . import const, native
 
 if TYPE_CHECKING:
     from zzz_od.context.zzz_context import ZContext
@@ -32,6 +31,12 @@ class ZzzBattleRsApp(ZApplication):
     def check_kernel(self) -> OperationRoundResult:
         from . import accel
 
+        if not accel.switch_enabled():
+            accel.uninstall()
+            msg = '总开关已关闭，自动战斗加速未启用'
+            log.info(f'Rust 战斗加速自检: {msg}')
+            return self.round_success(status=msg)
+
         # 纯 Python 插件包不含可执行文件：首次运行时从 GitHub Release 下载原生内核并校验 sha256
         ok_download, detail = native.ensure_native_download()
         log.info(f"Rust 战斗加速: {detail}")
@@ -40,9 +45,8 @@ class ZzzBattleRsApp(ZApplication):
             msg = f"原生库不可用，继续使用原实现：{native.load_error()}"
             log.warning(f"Rust 战斗加速: {msg}")
             return self.round_success(status=msg)
-        ok = accel.install()
-        msg = (
-            f"内核 v{native.version()}，加速补丁{'已启用' if ok else '未启用'}：{accel.summary()}；{detail}"
-        )
+        ok = accel.sync_with_switch()
+        state = '已启用' if ok else '未启用（原生库不可用或安装失败）'
+        msg = f"内核 v{native.version()}，加速补丁{state}：{accel.summary()}；{detail}"
         log.info(f"Rust 战斗加速自检: {msg}")
         return self.round_success(status=msg)
