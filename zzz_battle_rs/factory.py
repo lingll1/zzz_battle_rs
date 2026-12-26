@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from one_dragon.base.config.auto_battle_accel_config import get_auto_battle_accel_config
 from one_dragon.base.operation.application.application_factory import ApplicationFactory
 from one_dragon.base.operation.application_base import Application
 
 from . import const
 from .app import ZzzBattleRsApp
+from .settings import get_auto_battle_accel_config
 
 if TYPE_CHECKING:
     from one_dragon.base.operation.application.application_run_record import (

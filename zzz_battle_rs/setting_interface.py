@@ -8,7 +8,6 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QWidget
 from qfluentwidgets import FluentIcon, InfoBar, InfoBarPosition
 
-from one_dragon.base.config.auto_battle_accel_config import get_auto_battle_accel_config
 from one_dragon.utils.i18_utils import gt
 from one_dragon.utils.log_utils import log
 from one_dragon_qt.widgets.column import Column
@@ -16,6 +15,7 @@ from one_dragon_qt.widgets.setting_card.switch_setting_card import SwitchSetting
 from one_dragon_qt.widgets.vertical_scroll_interface import VerticalScrollInterface
 
 from . import const
+from .settings import get_auto_battle_accel_config
 
 if TYPE_CHECKING:
     from zzz_od.context.zzz_context import ZContext
@@ -44,9 +44,9 @@ class ZzzBattleRsSettingInterface(VerticalScrollInterface):
             icon=_icon('SPEED_HIGH'),
             title=gt('启用自动战斗加速'),
             content=gt(
-                '总开关，默认开启。控制 Rust 原生加速与主程序连携头像优先：'
-                '关闭后卸下模板匹配与声音互相关补丁，连携识别恢复原版全量顺序；'
-                '改动即时生效，不改变识别时机、阈值、线程数或切人逻辑'
+                '总开关，默认开启。控制 Rust 原生加速（模板涂黑、声音互相关）和到期预筛：'
+                '未到最小检查间隔的任务不再提交线程池，到期后仍按原逻辑抽签；'
+                '关闭后即时卸下全部加速与预筛，不改变随机间隔、阈值、线程数或切人逻辑'
             ),
         )
         self.enable_card.value_changed.connect(self._on_enabled_changed)
@@ -91,9 +91,9 @@ class ZzzBattleRsSettingInterface(VerticalScrollInterface):
 
         title = '自动战斗加速已启用' if value else '自动战斗加速已停用'
         content = (
-            '已启用：Rust 两条热路径走原生内核，连携识别优先尝试本场已识别的头像'
+            '已启用：Rust 两条热路径走原生内核，未到期的检查任务不再提交线程池'
             if value
-            else '已停用：Rust 原生补丁已卸下，连携识别恢复原版全量候选顺序'
+            else '已停用：Rust 原生补丁与到期预筛已卸下，恢复原版执行'
         )
         InfoBar.success(
             title=gt(title),

@@ -30,9 +30,10 @@ class ZzzBattleRsApp(ZApplication):
     @operation_node(name="Rust 内核自检", is_start_node=True)
     def check_kernel(self) -> OperationRoundResult:
         from . import accel
+        from .settings import is_auto_battle_accel_enabled
 
-        if not accel.switch_enabled():
-            accel.uninstall()
+        if not is_auto_battle_accel_enabled():
+            accel.sync_with_switch()
             msg = '总开关已关闭，自动战斗加速未启用'
             log.info(f'Rust 战斗加速自检: {msg}')
             return self.round_success(status=msg)
@@ -46,7 +47,7 @@ class ZzzBattleRsApp(ZApplication):
             log.warning(f"Rust 战斗加速: {msg}")
             return self.round_success(status=msg)
         ok = accel.sync_with_switch()
-        state = '已启用' if ok else '未启用（原生库不可用或安装失败）'
+        state = '已启用' if ok else '原生部分未启用（内核不可用、被环境变量停用或安装失败）'
         msg = f"内核 v{native.version()}，加速补丁{state}：{accel.summary()}；{detail}"
         log.info(f"Rust 战斗加速自检: {msg}")
         return self.round_success(status=msg)

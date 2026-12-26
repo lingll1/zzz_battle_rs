@@ -1,10 +1,13 @@
-"""把两条热路径替换为 Rust 内核，出错时无条件退回原实现。
+"""Rust 原生加速与执行器到期预筛的安装入口，出错时退回原实现。
 
 1. ``TemplateMatcher.match_template_blackout``：涂黑固定落位匹配（战斗头像、快速支援、角色状态模板）
    —— 对 raw 模板用 Rust 侧预编译的涂黑核心块做单点池化相关，结果坐标、阈值、only_best 语义与原方法一致；
    模板不满足涂黑门槛（原方法会退回带掩码滑窗）或模板不是 raw 时直接调用原方法。
 2. ``AutoBattleDodgeContext.get_max_corr``：声音闪避三模板互相关。
    —— Rust 内核吃 0.5s 单声道 f64 录音窗，返回三个模板各自的最大相关系数。
+
+总开关还控制 ``prefilter``：标准版主程序里在提交前跳过必然因未到期而立刻返回的检查任务；
+主程序若已有原生预筛则自动让位，不重复安装。
 """
 
 from __future__ import annotations
@@ -15,14 +18,14 @@ from typing import Any
 
 import numpy as np
 
-from one_dragon.base.config.auto_battle_accel_config import is_auto_battle_accel_enabled
 from one_dragon.base.matcher.match_result import MatchResult, MatchResultList
 from one_dragon.base.matcher.template_matcher import TemplateMatcher
 from one_dragon.utils import os_utils
 from one_dragon.utils.log_utils import log
 from zzz_od.auto_battle.auto_battle_dodge_context import AutoBattleDodgeContext
 
-from . import native
+from . import native, prefilter
+from .settings import is_auto_battle_accel_enabled
 
 _INSTALLED = False
 _WARNED: set[str] = set()
@@ -271,8 +274,13 @@ def switch_enabled() -> bool:
 
 
 def sync_with_switch() -> bool:
-    """按总开关同步补丁状态：开启则安装，关闭则恢复原方法。返回补丁当前是否生效。"""
-    if not switch_enabled():
+    """按总开关同步预筛与 Rust 补丁；返回 Rust 补丁当前是否生效。
+
+    环境变量只停用 Rust 原生补丁，不影响 Python 层的到期预筛。
+    """
+    enabled = is_auto_battle_accel_enabled()
+    prefilter.sync_with_switch(enabled)
+    if not enabled or _env_disabled():
         uninstall()
         return False
     return install()
@@ -285,5 +293,5 @@ def is_installed() -> bool:
 def summary() -> str:
     return (
         f"installed={_INSTALLED} blackout={STATS['blackout_calls']} fallback={STATS['blackout_fallbacks']} "
-        f"audio={STATS['audio_calls']} errors={STATS['errors']}"
+        f"audio={STATS['audio_calls']} errors={STATS['errors']} prefilter[{prefilter.summary()}]"
     )
