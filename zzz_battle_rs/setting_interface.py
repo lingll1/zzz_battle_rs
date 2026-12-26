@@ -44,8 +44,9 @@ class ZzzBattleRsSettingInterface(VerticalScrollInterface):
             icon=_icon('SPEED_HIGH'),
             title=gt('启用自动战斗加速'),
             content=gt(
-                '总开关，默认开启。只控制 Rust 原生加速：关闭后卸下模板匹配与声音互相关补丁，'
-                '恢复原版实现；改动即时生效，不改变主程序的识别逻辑与线程设置'
+                '总开关，默认开启。控制 Rust 原生加速与主程序连携头像优先：'
+                '关闭后卸下模板匹配与声音互相关补丁，连携识别恢复原版全量顺序；'
+                '改动即时生效，不改变识别时机、阈值、线程数或切人逻辑'
             ),
         )
         self.enable_card.value_changed.connect(self._on_enabled_changed)
@@ -90,9 +91,9 @@ class ZzzBattleRsSettingInterface(VerticalScrollInterface):
 
         title = '自动战斗加速已启用' if value else '自动战斗加速已停用'
         content = (
-            'Rust 原生补丁已生效：模板涂黑匹配与声音互相关改走原生内核'
+            '已启用：Rust 两条热路径走原生内核，连携识别优先尝试本场已识别的头像'
             if value
-            else 'Rust 原生补丁已卸下：模板匹配与声音互相关恢复 Python 原实现'
+            else '已停用：Rust 原生补丁已卸下，连携识别恢复原版全量候选顺序'
         )
         InfoBar.success(
             title=gt(title),
